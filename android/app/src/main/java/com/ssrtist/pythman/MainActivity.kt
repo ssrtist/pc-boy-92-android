@@ -76,9 +76,14 @@ class MainActivity : AppCompatActivity(), Choreographer.FrameCallback {
                 this@MainActivity.engine.togglePause()
                 invalidate()
             }
+            onSplashFinished = {
+                soundButton.visibility = android.view.View.VISIBLE
+            }
         }
 
-        soundButton = createSoundButton()
+        soundButton = createSoundButton().apply {
+            visibility = if (gameView.isShowingSplash) android.view.View.GONE else android.view.View.VISIBLE
+        }
 
         // GameView fills the entire screen so the 4:3 playfield stays strictly centered
         rootContainer.addView(gameView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -214,6 +219,7 @@ class MainActivity : AppCompatActivity(), Choreographer.FrameCallback {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (gameView.isShowingSplash) return true
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> {
                 engine.requestDirection(Direction.UP)

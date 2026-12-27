@@ -5,7 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -24,15 +26,17 @@ import com.ssrtist.pythman.engine.GameEngine
 import com.ssrtist.pythman.engine.GameState
 import com.ssrtist.pythman.engine.GhostState
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Version 1 (Vanilla Pristine) Canvas renderer for PC-Boy.
- * Centers the classic 1024x768 4:3 playfield with a solid low-contrast outer background,
- * original outline sprites, instant swipe steering, and double-tap pause/unpause.
+ * Version 2 Canvas renderer for PC-Boy.
+ * - Brief launch splash screen with game metadata (UI-only, zero gameplay changes)
+ * - Strictly centered 1024x768 4:3 playfield framed by a subtle retro blueprint bezel
+ * - Solid-filled PC-Boy and ghost sprites (matching the original 1992 Pascal FLOODFILL)
+ * - Instant swipe steering + zero-lag double-tap pause/unpause
  */
 class GameView @JvmOverloads constructor(
     context: Context,
@@ -43,8 +47,16 @@ class GameView @JvmOverloads constructor(
     var onSwipeDirection: ((Direction) -> Unit)? = null
     var onTapOverlay: (() -> Unit)? = null
     var onDoubleTapPauseToggle: (() -> Unit)? = null
+    var onSplashFinished: (() -> Unit)? = null
 
     private var frameCounter: Long = 0
+
+    // Brief launch splash state (purely visual presentation before TITLE screen)
+    private var splashActive = true
+    private var splashStartMs = SystemClock.uptimeMillis()
+    private val splashDurationMs = 2000L
+    private val splashFadeMs = 250L
+    private val splashSkipGuardMs = 350L
 
     // Touch tracking for instant swipe detection + double-tap pause/unpause
     private var touchStartX = 0f
@@ -63,10 +75,53 @@ class GameView @JvmOverloads constructor(
 
     // Reusable drawing primitives
     private val arcRect = RectF()
+    private val viewportRect = RectF()
+    private val splashRect = RectF()
     private val ghostPath = Path()
+    private val bezelPath = Path()
 
-    // Solid, low-contrast, non-distracting background outside the centered 4:3 playfield
-    private val outerBackgroundColor = Color.rgb(11, 16, 30)
+    // Pronounced yet non-distracting outer midnight-navy vignette + retro blueprint grid
+    private val outerVignettePaint = Paint().apply {
+        style = Paint.Style.FILL
+    }
+
+    private val outerGridPaint = Paint().apply {
+        color = Color.argb(46, 173, 216, 230) // ~18% opacity blueprint minor grid
+        style = Paint.Style.STROKE
+        strokeWidth = max(1f, resources.displayMetrics.density * 0.9f)
+    }
+
+    private val outerMajorGridPaint = Paint().apply {
+        color = Color.argb(78, 135, 206, 235) // ~30% opacity blueprint major grid
+        style = Paint.Style.STROKE
+        strokeWidth = max(1.25f, resources.displayMetrics.density * 1.2f)
+    }
+
+    private val outerGridDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(95, 135, 206, 235)
+        style = Paint.Style.FILL
+    }
+
+    private val bezelGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(56, 126, 200, 227)
+        style = Paint.Style.STROKE
+        strokeWidth = 6f * resources.displayMetrics.density
+        strokeCap = Paint.Cap.BUTT
+    }
+
+    private val bezelBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(215, 135, 206, 235)
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * resources.displayMetrics.density
+        strokeCap = Paint.Cap.BUTT
+    }
+
+    private val cornerTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(150, 135, 206, 235)
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * resources.displayMetrics.density
+        strokeCap = Paint.Cap.SQUARE
+    }
 
     private val playfieldBgPaint = Paint().apply {
         color = Color.BLACK
@@ -97,39 +152,29 @@ class GameView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
-    private val pacStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    // Solid-filled PC-Boy and Ghost paints (matching 1992 Pascal FLOODFILL)
+    private val pacSolidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.YELLOW
-        style = Paint.Style.STROKE
-        strokeWidth = 2.6f
-        strokeJoin = Paint.Join.ROUND
-    }
-
-    private val pacFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(65, 255, 255, 0)
         style = Paint.Style.FILL
     }
 
-    private val ghostRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(255, 50, 50)
-        style = Paint.Style.STROKE
-        strokeWidth = 2.4f
-        strokeJoin = Paint.Join.ROUND
-    }
-
-    private val ghostRedFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(55, 255, 40, 40)
+    private val ghostRedSolidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(255, 46, 46)
         style = Paint.Style.FILL
     }
 
-    private val ghostFleePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val ghostFleeSolidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(0, 230, 90)
-        style = Paint.Style.STROKE
-        strokeWidth = 2.4f
-        strokeJoin = Paint.Join.ROUND
+        style = Paint.Style.FILL
     }
 
-    private val ghostFleeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(60, 0, 230, 90)
+    private val ghostEyeWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+
+    private val ghostPupilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(10, 22, 64)
         style = Paint.Style.FILL
     }
 
@@ -151,12 +196,12 @@ class GameView @JvmOverloads constructor(
     }
 
     private val overlayCardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(10, 14, 28)
+        color = Color.rgb(10, 15, 30)
         style = Paint.Style.FILL
     }
 
     private val overlayBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(173, 216, 230)
+        color = Color.rgb(135, 206, 235)
         style = Paint.Style.STROKE
         strokeWidth = 3f
     }
@@ -165,14 +210,21 @@ class GameView @JvmOverloads constructor(
         color = Color.YELLOW
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
-        textSize = 68f
+        textSize = 72f
     }
 
     private val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.CYAN
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
         textAlign = Paint.Align.CENTER
-        textSize = 28f
+        textSize = 27f
+    }
+
+    private val dimHintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(185, 173, 216, 230)
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        textAlign = Paint.Align.CENTER
+        textSize = 22f
     }
 
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -182,24 +234,150 @@ class GameView @JvmOverloads constructor(
         textSize = 32f
     }
 
+    private val progressTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(16, 24, 46)
+        style = Paint.Style.FILL
+    }
+
+    private val progressBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(135, 206, 235)
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+
+    private val progressFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(255, 215, 0)
+        style = Paint.Style.FILL
+    }
+
+    private val paradeTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(60, 135, 206, 235)
+        style = Paint.Style.FILL
+    }
+
+    val isShowingSplash: Boolean
+        get() = splashActive
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) {
+            outerVignettePaint.shader = RadialGradient(
+                w / 2f,
+                h / 2f,
+                max(w, h) * 0.75f,
+                intArrayOf(
+                    Color.rgb(20, 34, 68),
+                    Color.rgb(12, 22, 48),
+                    Color.rgb(6, 11, 26)
+                ),
+                floatArrayOf(0f, 0.56f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         frameCounter++
 
-        // Solid low-contrast background outside the centered 4:3 game area
-        canvas.drawColor(outerBackgroundColor)
+        // 1. Pronounced yet non-distracting outer background (midnight vignette + blueprint grid)
+        drawOuterBackground(canvas)
+
         val game = engine ?: return
 
-        val scale = min(width / SCREEN_WIDTH.toFloat(), height / SCREEN_HEIGHT.toFloat())
-        val offsetX = (width - SCREEN_WIDTH * scale) / 2f
-        val offsetY = (height - SCREEN_HEIGHT * scale) / 2f
+        val marginPx = 8f * resources.displayMetrics.density
+        val availW = max(1f, width - marginPx * 2f)
+        val availH = max(1f, height - marginPx * 2f)
+        val scale = min(availW / SCREEN_WIDTH.toFloat(), availH / SCREEN_HEIGHT.toFloat())
+        val vpW = SCREEN_WIDTH * scale
+        val vpH = SCREEN_HEIGHT * scale
+        val offsetX = (width - vpW) / 2f
+        val offsetY = (height - vpH) / 2f
+
+        // Check splash screen timer
+        if (splashActive) {
+            val elapsed = SystemClock.uptimeMillis() - splashStartMs
+            val totalMs = splashDurationMs + splashFadeMs
+            if (elapsed >= totalMs) {
+                finishSplash()
+            } else {
+                // Draw the underlying centered game viewport first so fade-out transitions smoothly
+                drawCenteredGameViewport(canvas, game, offsetX, offsetY, vpW, vpH, scale)
+                val alpha = if (elapsed <= splashDurationMs) {
+                    255
+                } else {
+                    val fadeProgress = (elapsed - splashDurationMs).toFloat() / splashFadeMs
+                    ((1f - fadeProgress).coerceIn(0f, 1f) * 255).toInt()
+                }
+                val progress = (elapsed.toFloat() / splashDurationMs).coerceIn(0f, 1f)
+                drawSplashOverlay(canvas, offsetX, offsetY, scale, progress, alpha)
+                return
+            }
+        }
+
+        drawCenteredGameViewport(canvas, game, offsetX, offsetY, vpW, vpH, scale)
+    }
+
+    private fun drawOuterBackground(canvas: Canvas) {
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), outerVignettePaint)
+
+        // Centered blueprint grid with minor lines and subtle major lines every 4 cells
+        val step = 32f * resources.displayMetrics.density
+        val cx = width / 2f
+        val cy = height / 2f
+        val halfCols = kotlin.math.ceil(cx / step).toInt()
+        val halfRows = kotlin.math.ceil(cy / step).toInt()
+
+        for (col in -halfCols..halfCols) {
+            val x = cx + col * step
+            if (x in 0f..width.toFloat()) {
+                val paint = if (col % 4 == 0) outerMajorGridPaint else outerGridPaint
+                canvas.drawLine(x, 0f, x, height.toFloat(), paint)
+            }
+        }
+        for (row in -halfRows..halfRows) {
+            val y = cy + row * step
+            if (y in 0f..height.toFloat()) {
+                val paint = if (row % 4 == 0) outerMajorGridPaint else outerGridPaint
+                canvas.drawLine(0f, y, width.toFloat(), y, paint)
+            }
+        }
+
+        // Subtle intersection dots on major grid crossings
+        val dotR = 1.6f * resources.displayMetrics.density
+        for (col in -halfCols..halfCols) {
+            if (col % 4 != 0) continue
+            val x = cx + col * step
+            if (x !in 0f..width.toFloat()) continue
+            for (row in -halfRows..halfRows) {
+                if (row % 4 != 0) continue
+                val y = cy + row * step
+                if (y in 0f..height.toFloat()) {
+                    canvas.drawCircle(x, y, dotR, outerGridDotPaint)
+                }
+            }
+        }
+    }
+
+    private fun drawCenteredGameViewport(
+        canvas: Canvas,
+        game: GameEngine,
+        offsetX: Float,
+        offsetY: Float,
+        vpW: Float,
+        vpH: Float,
+        scale: Float
+    ) {
+        val cornerRadius = 10f * resources.displayMetrics.density
+        viewportRect.set(offsetX, offsetY, offsetX + vpW, offsetY + vpH)
+
+        // Pure-black 4:3 playfield clipped cleanly inside bezel
+        canvas.drawRoundRect(viewportRect, cornerRadius, cornerRadius, playfieldBgPaint)
 
         canvas.save()
+        canvas.clipRect(viewportRect)
         canvas.translate(offsetX, offsetY)
         canvas.scale(scale, scale)
-
-        // Pure black playfield strictly within the centered 1024x768 game area
-        canvas.drawRect(0f, 0f, SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat(), playfieldBgPaint)
 
         drawHud(canvas, game)
         drawMaze(canvas, game)
@@ -211,8 +389,153 @@ class GameView @JvmOverloads constructor(
         }
 
         drawOverlay(canvas, game)
-
         canvas.restore()
+
+        // Glowing light-blue arcade bezel with open left/right gaps for the Row 6 side portals
+        val portalTopY = offsetY + 6f * ATOM * scale
+        val portalBottomY = offsetY + 7f * ATOM * scale
+        buildOpenPortalBezelPath(viewportRect, cornerRadius, portalTopY, portalBottomY)
+        canvas.drawPath(bezelPath, bezelGlowPaint)
+        canvas.drawPath(bezelPath, bezelBorderPaint)
+        drawCornerBrackets(canvas, viewportRect)
+    }
+
+    private fun buildOpenPortalBezelPath(
+        rect: RectF,
+        cr: Float,
+        portalTopY: Float,
+        portalBottomY: Float
+    ) {
+        val l = rect.left
+        val t = rect.top
+        val r = rect.right
+        val b = rect.bottom
+        val d = cr * 2f
+
+        bezelPath.reset()
+        // Upper U-arch: left portal top -> top-left corner -> top edge -> top-right corner -> right portal top
+        bezelPath.moveTo(l, portalTopY)
+        bezelPath.lineTo(l, t + cr)
+        arcRect.set(l, t, l + d, t + d)
+        bezelPath.arcTo(arcRect, 180f, 90f, false)
+        bezelPath.lineTo(r - cr, t)
+        arcRect.set(r - d, t, r, t + d)
+        bezelPath.arcTo(arcRect, 270f, 90f, false)
+        bezelPath.lineTo(r, portalTopY)
+
+        // Lower U-arch: right portal bottom -> bottom-right corner -> bottom edge -> bottom-left corner -> left portal bottom
+        bezelPath.moveTo(r, portalBottomY)
+        bezelPath.lineTo(r, b - cr)
+        arcRect.set(r - d, b - d, r, b)
+        bezelPath.arcTo(arcRect, 0f, 90f, false)
+        bezelPath.lineTo(l + cr, b)
+        arcRect.set(l, b - d, l + d, b)
+        bezelPath.arcTo(arcRect, 90f, 90f, false)
+        bezelPath.lineTo(l, portalBottomY)
+    }
+
+    private fun drawCornerBrackets(canvas: Canvas, rect: RectF) {
+        val pad = 6f * resources.displayMetrics.density
+        val len = 12f * resources.displayMetrics.density
+        val l = rect.left - pad
+        val t = rect.top - pad
+        val r = rect.right + pad
+        val b = rect.bottom + pad
+
+        // Top-left
+        canvas.drawLine(l, t, l + len, t, cornerTickPaint)
+        canvas.drawLine(l, t, l, t + len, cornerTickPaint)
+        // Top-right
+        canvas.drawLine(r - len, t, r, t, cornerTickPaint)
+        canvas.drawLine(r, t, r, t + len, cornerTickPaint)
+        // Bottom-left
+        canvas.drawLine(l, b, l + len, b, cornerTickPaint)
+        canvas.drawLine(l, b - len, l, b, cornerTickPaint)
+        // Bottom-right
+        canvas.drawLine(r - len, b, r, b, cornerTickPaint)
+        canvas.drawLine(r, b - len, r, b, cornerTickPaint)
+    }
+
+    private fun drawSplashOverlay(
+        canvas: Canvas,
+        offsetX: Float,
+        offsetY: Float,
+        scale: Float,
+        progress: Float,
+        alpha: Int
+    ) {
+        val saveCount = if (alpha < 255) {
+            canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), alpha)
+        } else {
+            canvas.save()
+        }
+
+        // Cover outer screen cleanly with the subtle backdrop during splash
+        drawOuterBackground(canvas)
+
+        canvas.translate(offsetX, offsetY)
+        canvas.scale(scale, scale)
+
+        val cx = SCREEN_WIDTH / 2f
+        splashRect.set(112f, 88f, SCREEN_WIDTH - 112f, SCREEN_HEIGHT - 88f)
+        canvas.drawRoundRect(splashRect, 20f, 20f, overlayCardPaint)
+        canvas.drawRoundRect(splashRect, 20f, 20f, overlayBorderPaint)
+
+        // Logo
+        canvas.drawText("PC-BOY", cx, 210f, titlePaint)
+
+        // Character parade track
+        arcRect.set(cx - 230f, 342f, cx + 230f, 356f)
+        canvas.drawRoundRect(arcRect, 7f, 7f, paradeTrackPaint)
+
+        val splashPose = ((frameCounter / 4) % 5).toInt() + 1
+        drawPacMan(canvas, cx - 155f, 305f, Direction.RIGHT, splashPose, 34f)
+
+        // 3 gold pellets
+        for (i in 0..2) {
+            val px = cx - 78f + i * 38f
+            canvas.drawRoundRect(px - 6f, 299f, px + 6f, 311f, 2f, 2f, beanPaint)
+        }
+
+        // Solid-filled red & green ghosts
+        drawGhost(canvas, cx + 78f, 305f, Direction.LEFT, isFlee = false, radius = 32f)
+        drawGhost(canvas, cx + 162f, 305f, Direction.LEFT, isFlee = true, radius = 32f)
+
+        // Game metadata
+        canvas.drawText("Version 2.0  •  By ssrtist", cx, 428f, subtitlePaint)
+        canvas.drawText("Classic 1992 Pascal Edition  •  Android Port", cx, 472f, subtitlePaint)
+        canvas.drawText("Copyright SillyMelon Inc. 1992-2025", cx, 516f, subtitlePaint)
+
+        // Segmented retro loading progress bar
+        val barLeft = cx - 250f
+        val barRight = cx + 250f
+        val barTop = 562f
+        val barBottom = 584f
+        arcRect.set(barLeft, barTop, barRight, barBottom)
+        canvas.drawRoundRect(arcRect, 8f, 8f, progressTrackPaint)
+
+        val totalSegments = 20
+        val filledSegments = (progress * totalSegments).toInt().coerceIn(0, totalSegments)
+        val innerPad = 5f
+        val gap = 3f
+        val segWidth = ((barRight - barLeft - innerPad * 2f) - gap * (totalSegments - 1)) / totalSegments
+        for (i in 0 until filledSegments) {
+            val sl = barLeft + innerPad + i * (segWidth + gap)
+            arcRect.set(sl, barTop + innerPad, sl + segWidth, barBottom - innerPad)
+            canvas.drawRoundRect(arcRect, 2f, 2f, progressFillPaint)
+        }
+        arcRect.set(barLeft, barTop, barRight, barBottom)
+        canvas.drawRoundRect(arcRect, 8f, 8f, progressBorderPaint)
+
+        canvas.drawText("Double-tap anytime to pause", cx, 628f, dimHintPaint)
+
+        canvas.restoreToCount(saveCount)
+    }
+
+    private fun finishSplash() {
+        if (!splashActive) return
+        splashActive = false
+        onSplashFinished?.invoke()
     }
 
     private fun drawHud(canvas: Canvas, game: GameEngine) {
@@ -310,6 +633,7 @@ class GameView @JvmOverloads constructor(
                     canvas,
                     ghost.x.toFloat(),
                     ghost.y.toFloat(),
+                    dir = ghost.dir,
                     isFlee = ghost.state == GhostState.FLEE
                 )
             }
@@ -335,29 +659,19 @@ class GameView @JvmOverloads constructor(
         val sweepAngle = 360f - 2f * mouthHalfDeg
 
         arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
-        canvas.drawArc(arcRect, startAngle, sweepAngle, true, pacFillPaint)
-        canvas.drawArc(arcRect, startAngle, sweepAngle, false, pacStrokePaint)
-
-        val a1Rad = Math.toRadians(startAngle.toDouble())
-        val a2Rad = Math.toRadians((startAngle + sweepAngle).toDouble())
-        canvas.drawLine(
-            cx, cy,
-            cx + radius * cos(a1Rad).toFloat(),
-            cy + radius * sin(a1Rad).toFloat(),
-            pacStrokePaint
-        )
-        canvas.drawLine(
-            cx, cy,
-            cx + radius * cos(a2Rad).toFloat(),
-            cy + radius * sin(a2Rad).toFloat(),
-            pacStrokePaint
-        )
+        canvas.drawArc(arcRect, startAngle, sweepAngle, true, pacSolidPaint)
     }
 
-    private fun drawGhost(canvas: Canvas, cx: Float, cy: Float, isFlee: Boolean) {
-        val u = UNIT1.toFloat()
-        val strokePaint = if (isFlee) ghostFleePaint else ghostRedPaint
-        val fillPaint = if (isFlee) ghostFleeFillPaint else ghostRedFillPaint
+    private fun drawGhost(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        dir: Direction,
+        isFlee: Boolean,
+        radius: Float = UNIT1.toFloat()
+    ) {
+        val u = radius
+        val bodyPaint = if (isFlee) ghostFleeSolidPaint else ghostRedSolidPaint
 
         ghostPath.reset()
         arcRect.set(cx - u, cy - u, cx + u, cy + u)
@@ -372,12 +686,24 @@ class GameView @JvmOverloads constructor(
         ghostPath.lineTo(cx - u, cy + u)
         ghostPath.close()
 
-        canvas.drawPath(ghostPath, fillPaint)
-        canvas.drawPath(ghostPath, strokePaint)
+        canvas.drawPath(ghostPath, bodyPaint)
 
-        val eyeR = u / 3.2f
-        canvas.drawCircle(cx - u / 2.2f, cy - u * 0.08f, eyeR, strokePaint)
-        canvas.drawCircle(cx + u / 2.2f, cy - u * 0.08f, eyeR, strokePaint)
+        // Solid white eyes + dark pupils shifted gently toward movement direction
+        val eyeOffsetX = u * 0.36f
+        val eyeY = cy - u * 0.14f
+        val eyeRx = u * 0.25f
+        val eyeRy = u * 0.31f
+        val pupilR = u * 0.13f
+        val lookX = dir.dx * (u * 0.09f)
+        val lookY = dir.dy * (u * 0.09f)
+
+        arcRect.set(cx - eyeOffsetX - eyeRx, eyeY - eyeRy, cx - eyeOffsetX + eyeRx, eyeY + eyeRy)
+        canvas.drawOval(arcRect, ghostEyeWhitePaint)
+        canvas.drawCircle(cx - eyeOffsetX + lookX, eyeY + lookY, pupilR, ghostPupilPaint)
+
+        arcRect.set(cx + eyeOffsetX - eyeRx, eyeY - eyeRy, cx + eyeOffsetX + eyeRx, eyeY + eyeRy)
+        canvas.drawOval(arcRect, ghostEyeWhitePaint)
+        canvas.drawCircle(cx + eyeOffsetX + lookX, eyeY + lookY, pupilR, ghostPupilPaint)
     }
 
     private fun drawLives(canvas: Canvas, game: GameEngine) {
@@ -396,12 +722,12 @@ class GameView @JvmOverloads constructor(
                 canvas.drawRect(0f, 0f, SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat(), overlayScrimPaint)
                 drawCard(canvas, 140f, 120f, SCREEN_WIDTH - 140f, SCREEN_HEIGHT - 120f)
                 canvas.drawText("PC-BOY", cx, 240f, titlePaint)
-                canvas.drawText("Version 1.0  •  By ssrtist", cx, 305f, subtitlePaint)
+                canvas.drawText("Version 2.0  •  By ssrtist", cx, 305f, subtitlePaint)
                 canvas.drawText("Copyright SillyMelon Inc. 1992-2025", cx, 348f, subtitlePaint)
 
-                drawPacMan(canvas, cx - 90f, 425f, Direction.RIGHT, 2, 26f)
-                drawGhost(canvas, cx + 10f, 425f, isFlee = false)
-                drawGhost(canvas, cx + 90f, 425f, isFlee = true)
+                drawPacMan(canvas, cx - 95f, 425f, Direction.RIGHT, 2, 26f)
+                drawGhost(canvas, cx + 10f, 425f, Direction.LEFT, isFlee = false)
+                drawGhost(canvas, cx + 95f, 425f, Direction.LEFT, isFlee = true)
 
                 canvas.drawText("Swipe to move  •  Double-tap to pause", cx, 515f, subtitlePaint)
                 if (game.highScore > 0) {
@@ -465,6 +791,17 @@ class GameView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (splashActive) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val elapsed = SystemClock.uptimeMillis() - splashStartMs
+                if (elapsed >= splashSkipGuardMs) {
+                    finishSplash()
+                    invalidate()
+                }
+            }
+            return true
+        }
+
         val game = engine ?: return super.onTouchEvent(event)
         val isModalOverlay = game.state == GameState.TITLE ||
             game.state == GameState.LEVEL_CLEARED ||
