@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Classic yellow Pyth-Man wedge -->
+    <path
+        android:fillColor="#FFFF00"
+        android:pathData="M54,54 L76.6,38.2 A28,28 0 1,0 76.6,69.8 Z" />
+    <!-- Gold pellet -->
+    <path
+        android:fillColor="#FFD700"
+        android:pathData="M78,50 A4,4 0 1,1 77.99,50 Z" />
+</vector>

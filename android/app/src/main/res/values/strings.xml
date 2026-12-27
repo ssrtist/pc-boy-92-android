@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PC-Boy</string>
+    <string name="sound_on">SFX ON</string>
+    <string name="sound_off">SFX OFF</string>
+</resources>
