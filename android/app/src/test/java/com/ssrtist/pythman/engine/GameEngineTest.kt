@@ -131,4 +131,34 @@ class GameEngineTest {
         assertEquals(GameConstants.GHOST_START_Y, target.y)
         assertTrue(SoundEvent.EAT_GHOST in sounds)
     }
+
+    @Test
+    fun ghostCadenceMovesNineOfEveryTenTicksAndLevelOneSpeedIs75Percent() {
+        val engine = GameEngine(random = Random(42))
+        engine.startNewGame()
+        assertEquals(0.75f, engine.speedMultiplier, 0.0001f)
+        repeat(READY_TICKS) { engine.tick() }
+        assertEquals(GameState.PLAYING, engine.state)
+
+        // Move one ghost far away from Pac-Man in a clear horizontal corridor?
+        // Easier: place it in the open horizontal corridor on row 6 (y = 6*ATOM + HALF_ATOM) moving RIGHT/LEFT
+        val ghost = engine.ghosts.first()
+        ghost.state = GhostState.FOLLOW
+        ghost.control = 0
+        ghost.x = 3 * GameConstants.ATOM + GameConstants.HALF_ATOM
+        ghost.y = 6 * GameConstants.ATOM + GameConstants.HALF_ATOM
+        ghost.dir = Direction.RIGHT
+        ghost.nextDir = Direction.RIGHT
+
+        var movedCount = 0
+        repeat(10) {
+            val prevX = ghost.x
+            val prevY = ghost.y
+            engine.tick()
+            if (ghost.x != prevX || ghost.y != prevY) {
+                movedCount += 1
+            }
+        }
+        assertEquals("Ghosts should move on exactly 9 out of 10 ticks", 9, movedCount)
+    }
 }

@@ -68,8 +68,13 @@ class GameEngine(
     var ghosts: List<Ghost> = GhostAi.spawnGhosts(random)
         private set
 
+    /** Overall simulation speed multiplier: 75% on levels 1-2, 100% on levels 3-4. */
+    val speedMultiplier: Float
+        get() = if (level <= 2) 0.75f else 1.0f
+
     private var stateTicks: Int = 0
     private var chompCounter: Int = 0
+    private var ghostStepCounter: Int = 0
 
     fun startNewGame() {
         level = 1
@@ -229,6 +234,9 @@ class GameEngine(
     }
 
     private fun stepGhostsAndCollisions() {
+        ghostStepCounter = if (ghostStepCounter < 10) ghostStepCounter + 1 else 1
+        val moveGhostsThisTick = ghostStepCounter != 10
+
         var pacDied = false
         for (ghost in ghosts) {
             if (ghost.state != GhostState.DEAD &&
@@ -242,7 +250,9 @@ class GameEngine(
                     GhostAi.sendToRespawn(ghost)
                 }
             }
-            GhostAi.stepGhost(ghost, pacX, pacY, maze, random)
+            if (moveGhostsThisTick) {
+                GhostAi.stepGhost(ghost, pacX, pacY, maze, random)
+            }
         }
 
         // Check post-step collision as well so fast crossings never tunnel through
@@ -290,6 +300,7 @@ class GameEngine(
         pacDir = Direction.RIGHT
         nextPacDir = Direction.RIGHT
         pacPose = 5
+        ghostStepCounter = 0
         ghosts = GhostAi.spawnGhosts(random)
     }
 

@@ -86,40 +86,29 @@ class GameView @JvmOverloads constructor(
     }
 
     private val outerGridPaint = Paint().apply {
-        color = Color.argb(46, 173, 216, 230) // ~18% opacity blueprint minor grid
+        color = Color.argb(24, 135, 206, 235) // ~9% opacity subtle uniform blueprint grid
         style = Paint.Style.STROKE
-        strokeWidth = max(1f, resources.displayMetrics.density * 0.9f)
-    }
-
-    private val outerMajorGridPaint = Paint().apply {
-        color = Color.argb(78, 135, 206, 235) // ~30% opacity blueprint major grid
-        style = Paint.Style.STROKE
-        strokeWidth = max(1.25f, resources.displayMetrics.density * 1.2f)
-    }
-
-    private val outerGridDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(95, 135, 206, 235)
-        style = Paint.Style.FILL
+        strokeWidth = max(1f, resources.displayMetrics.density * 0.8f)
     }
 
     private val bezelGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(56, 126, 200, 227)
+        color = Color.argb(64, 54, 189, 242)
         style = Paint.Style.STROKE
-        strokeWidth = 6f * resources.displayMetrics.density
+        strokeWidth = 7f * resources.displayMetrics.density
         strokeCap = Paint.Cap.BUTT
     }
 
     private val bezelBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(215, 135, 206, 235)
+        color = Color.argb(235, 54, 189, 242)
         style = Paint.Style.STROKE
-        strokeWidth = 2f * resources.displayMetrics.density
+        strokeWidth = 2.2f * resources.displayMetrics.density
         strokeCap = Paint.Cap.BUTT
     }
 
     private val cornerTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(150, 135, 206, 235)
+        color = Color.argb(145, 96, 198, 240)
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * resources.displayMetrics.density
+        strokeWidth = 1.4f * resources.displayMetrics.density
         strokeCap = Paint.Cap.SQUARE
     }
 
@@ -128,11 +117,29 @@ class GameView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
-    private val wallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(173, 216, 230) // classic lightblue
+    // 3-pass hollow double-rail neon-cyan maze wall paints (matching landscape mockup)
+    private val wallGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(52, 50, 194, 244)
         style = Paint.Style.STROKE
-        strokeWidth = WALL_WIDTH.toFloat()
-        strokeCap = Paint.Cap.SQUARE
+        strokeWidth = 14f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val wallOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(50, 194, 244) // crisp arcade cyan
+        style = Paint.Style.STROKE
+        strokeWidth = 9f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val wallInnerCutoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        strokeWidth = 4.6f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
 
     private val boxFillPaint = Paint().apply {
@@ -140,11 +147,18 @@ class GameView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
-    private val doorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0, 255, 0) // classic green door
+    private val doorGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(72, 0, 255, 85)
         style = Paint.Style.STROKE
-        strokeWidth = (WALL_WIDTH + 1).toFloat()
-        strokeCap = Paint.Cap.SQUARE
+        strokeWidth = 9f
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private val doorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0, 245, 90) // classic green door
+        style = Paint.Style.STROKE
+        strokeWidth = (WALL_WIDTH + 1.5f)
+        strokeCap = Paint.Cap.ROUND
     }
 
     private val beanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -321,7 +335,7 @@ class GameView @JvmOverloads constructor(
     private fun drawOuterBackground(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), outerVignettePaint)
 
-        // Centered blueprint grid with minor lines and subtle major lines every 4 cells
+        // Subtle uniform retro blueprint grid (matching landscape mockup)
         val step = 32f * resources.displayMetrics.density
         val cx = width / 2f
         val cy = height / 2f
@@ -331,30 +345,13 @@ class GameView @JvmOverloads constructor(
         for (col in -halfCols..halfCols) {
             val x = cx + col * step
             if (x in 0f..width.toFloat()) {
-                val paint = if (col % 4 == 0) outerMajorGridPaint else outerGridPaint
-                canvas.drawLine(x, 0f, x, height.toFloat(), paint)
+                canvas.drawLine(x, 0f, x, height.toFloat(), outerGridPaint)
             }
         }
         for (row in -halfRows..halfRows) {
             val y = cy + row * step
             if (y in 0f..height.toFloat()) {
-                val paint = if (row % 4 == 0) outerMajorGridPaint else outerGridPaint
-                canvas.drawLine(0f, y, width.toFloat(), y, paint)
-            }
-        }
-
-        // Subtle intersection dots on major grid crossings
-        val dotR = 1.6f * resources.displayMetrics.density
-        for (col in -halfCols..halfCols) {
-            if (col % 4 != 0) continue
-            val x = cx + col * step
-            if (x !in 0f..width.toFloat()) continue
-            for (row in -halfRows..halfRows) {
-                if (row % 4 != 0) continue
-                val y = cy + row * step
-                if (y in 0f..height.toFloat()) {
-                    canvas.drawCircle(x, y, dotR, outerGridDotPaint)
-                }
+                canvas.drawLine(0f, y, width.toFloat(), y, outerGridPaint)
             }
         }
     }
@@ -502,7 +499,7 @@ class GameView @JvmOverloads constructor(
         drawGhost(canvas, cx + 162f, 305f, Direction.LEFT, isFlee = true, radius = 32f)
 
         // Game metadata
-        canvas.drawText("Version 2.0  •  By ssrtist", cx, 428f, subtitlePaint)
+        canvas.drawText("Version 2.1  •  By ssrtist", cx, 428f, subtitlePaint)
         canvas.drawText("Classic 1992 Pascal Edition  •  Android Port", cx, 472f, subtitlePaint)
         canvas.drawText("Copyright SillyMelon Inc. 1992-2025", cx, 516f, subtitlePaint)
 
@@ -557,36 +554,64 @@ class GameView @JvmOverloads constructor(
     private fun drawMaze(canvas: Canvas, game: GameEngine) {
         val maze = game.maze
         val atomF = ATOM.toFloat()
+        val boxCorner = 6f
 
+        // Pass 1: Soft outer cyan glow behind walls and rounded boxes
         for (edge in maze.horizontalWalls) {
             val x1 = edge.col * atomF
             val y = edge.row * atomF
-            canvas.drawLine(x1, y, x1 + atomF, y, wallPaint)
+            canvas.drawLine(x1, y, x1 + atomF, y, wallGlowPaint)
         }
-
         for (edge in maze.verticalWalls) {
             val x = (edge.col + 1) * atomF
             val y1 = edge.row * atomF
-            canvas.drawLine(x, y1, x, y1 + atomF, wallPaint)
+            canvas.drawLine(x, y1, x, y1 + atomF, wallGlowPaint)
         }
-
         for (box in maze.boxes) {
-            val l = box.sl * atomF
-            val r = box.sr * atomF
-            val t = box.su * atomF
-            val b = box.sd * atomF
-            canvas.drawRect(l, t, r, b, boxFillPaint)
-            canvas.drawRect(l, t, r, b, wallPaint)
+            arcRect.set(box.sl * atomF, box.su * atomF, box.sr * atomF, box.sd * atomF)
+            canvas.drawRoundRect(arcRect, boxCorner, boxCorner, wallGlowPaint)
         }
 
+        // Pass 2: Crisp neon-cyan outer tube stroke
+        for (edge in maze.horizontalWalls) {
+            val x1 = edge.col * atomF
+            val y = edge.row * atomF
+            canvas.drawLine(x1, y, x1 + atomF, y, wallOuterPaint)
+        }
+        for (edge in maze.verticalWalls) {
+            val x = (edge.col + 1) * atomF
+            val y1 = edge.row * atomF
+            canvas.drawLine(x, y1, x, y1 + atomF, wallOuterPaint)
+        }
+        for (box in maze.boxes) {
+            arcRect.set(box.sl * atomF, box.su * atomF, box.sr * atomF, box.sd * atomF)
+            canvas.drawRoundRect(arcRect, boxCorner, boxCorner, boxFillPaint)
+            canvas.drawRoundRect(arcRect, boxCorner, boxCorner, wallOuterPaint)
+        }
+
+        // Pass 3: Black inner cutout carving walls and boxes into hollow double-rail tubes
+        for (edge in maze.horizontalWalls) {
+            val x1 = edge.col * atomF
+            val y = edge.row * atomF
+            canvas.drawLine(x1, y, x1 + atomF, y, wallInnerCutoutPaint)
+        }
+        for (edge in maze.verticalWalls) {
+            val x = (edge.col + 1) * atomF
+            val y1 = edge.row * atomF
+            canvas.drawLine(x, y1, x, y1 + atomF, wallInnerCutoutPaint)
+        }
+        for (box in maze.boxes) {
+            arcRect.set(box.sl * atomF, box.su * atomF, box.sr * atomF, box.sd * atomF)
+            canvas.drawRoundRect(arcRect, boxCorner, boxCorner, wallInnerCutoutPaint)
+        }
+
+        // Ghost house door with subtle green glow
         val door = maze.doorEdge
-        canvas.drawLine(
-            door.col * atomF,
-            door.row * atomF,
-            (door.col + 1) * atomF,
-            door.row * atomF,
-            doorPaint
-        )
+        val dx1 = door.col * atomF
+        val dx2 = (door.col + 1) * atomF
+        val dy = door.row * atomF
+        canvas.drawLine(dx1, dy, dx2, dy, doorGlowPaint)
+        canvas.drawLine(dx1, dy, dx2, dy, doorPaint)
     }
 
     private fun drawPellets(canvas: Canvas, game: GameEngine) {
@@ -722,7 +747,7 @@ class GameView @JvmOverloads constructor(
                 canvas.drawRect(0f, 0f, SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat(), overlayScrimPaint)
                 drawCard(canvas, 140f, 120f, SCREEN_WIDTH - 140f, SCREEN_HEIGHT - 120f)
                 canvas.drawText("PC-BOY", cx, 240f, titlePaint)
-                canvas.drawText("Version 2.0  •  By ssrtist", cx, 305f, subtitlePaint)
+                canvas.drawText("Version 2.1  •  By ssrtist", cx, 305f, subtitlePaint)
                 canvas.drawText("Copyright SillyMelon Inc. 1992-2025", cx, 348f, subtitlePaint)
 
                 drawPacMan(canvas, cx - 95f, 425f, Direction.RIGHT, 2, 26f)

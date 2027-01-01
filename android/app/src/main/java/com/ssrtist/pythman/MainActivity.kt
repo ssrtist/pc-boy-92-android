@@ -208,9 +208,11 @@ class MainActivity : AppCompatActivity(), Choreographer.FrameCallback {
         if (lastFrameNanos != 0L) {
             val delta = (frameTimeNanos - lastFrameNanos).coerceIn(0L, 100_000_000L)
             accumulatorNanos += delta
-            while (accumulatorNanos >= tickNanos) {
+            while (true) {
+                val currentTickNanos = (tickNanos / engine.speedMultiplier).toLong()
+                if (accumulatorNanos < currentTickNanos) break
                 engine.tick()
-                accumulatorNanos -= tickNanos
+                accumulatorNanos -= currentTickNanos
             }
         }
         lastFrameNanos = frameTimeNanos
