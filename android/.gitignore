@@ -3,6 +3,8 @@ build/
 app/build/
 local.properties
 keystore.properties
+.secrets/
+*.pass
 *.jks
 *.keystore
 *.iml
